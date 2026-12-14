@@ -353,29 +353,39 @@ impl LineLayout {
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
     /// (e.g. to handle aligning up/down arrow keys)
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
-        if !self.is_byte_ordered() {
-            return self.closest_index_for_x_in_visual_order(x);
-        }
         PlacedRow::unwrapped(self, Point::default()).closest_index_for_x(x)
+    }
+
+    /// The caret position closest to the given x coordinate, as a byte index.
+    ///
+    /// Unlike [`Self::closest_index_for_x`], this reads each edge of a right-to-left character
+    /// the way a caret does: its right edge is the position before it and its left edge the
+    /// position after it. Use it to place the caret on a click.
+    pub fn closest_caret_index_for_x(&self, x: Pixels) -> usize {
+        if self.is_byte_ordered() {
+            self.closest_index_for_x(x)
+        } else {
+            self.closest_caret_index_in_visual_order(x)
+        }
+    }
+
+    /// The x position of the character at the given index
+    pub fn x_for_index(&self, index: usize) -> Pixels {
+        self.glyph_for_index(index)
+            .map_or(self.width, |at| self.glyph(at).position.x)
     }
 
     /// The x position of the caret before the character at the given index.
     ///
-    /// That is the left edge of a left-to-right character and the right edge of a right-to-left
-    /// one. Past the last character, it's the trailing edge of the last character.
-    pub fn x_for_index(&self, index: usize) -> Pixels {
+    /// That is the left edge of a left-to-right character, where [`Self::x_for_index`] puts it
+    /// too, and the right edge of a right-to-left one. Past the last character it's the trailing
+    /// edge of the last character in the text.
+    pub fn caret_x_for_index(&self, index: usize) -> Pixels {
         if self.is_byte_ordered() {
-            self.x_of_first_glyph_from(index)
+            self.x_for_index(index)
         } else {
             self.caret_x_in_visual_order(index)
         }
-    }
-
-    /// The x of the glyph with the smallest index that is at least `index`, or the line's width if
-    /// there is none. That's the caret position when every character runs left to right.
-    pub(crate) fn x_of_first_glyph_from(&self, index: usize) -> Pixels {
-        self.glyph_for_index(index)
-            .map_or(self.width, |at| self.glyph(at).position.x)
     }
 
     fn caret_x_in_visual_order(&self, index: usize) -> Pixels {
@@ -393,7 +403,7 @@ impl LineLayout {
             .map_or(self.width, VisualCluster::trailing_edge)
     }
 
-    fn closest_index_for_x_in_visual_order(&self, x: Pixels) -> usize {
+    fn closest_caret_index_in_visual_order(&self, x: Pixels) -> usize {
         let mut closest = None;
         for cluster in self.visual_clusters() {
             let (left_index, right_index) = if cluster.right_to_left {
@@ -1874,7 +1884,7 @@ mod tests {
     /// In a right-to-left run a character's caret position is its right edge, and the position
     /// after it is its left edge. Each case lists the caret x for every index from 0 to the end.
     #[test]
-    fn x_for_index_puts_carets_on_the_leading_edge_of_right_to_left_characters() {
+    fn caret_x_for_index_puts_carets_on_the_leading_edge_of_right_to_left_characters() {
         let cases: [(&str, LineLayout, &[f32]); 3] = [
             (
                 "right-to-left line",
@@ -1908,7 +1918,7 @@ mod tests {
         ];
         for (name, line, expected) in cases {
             let actual: Vec<f32> = (0..=line.len)
-                .map(|index| line.x_for_index(index).as_f32())
+                .map(|index| line.caret_x_for_index(index).as_f32())
                 .collect();
             assert_eq!(actual, expected, "{name}");
         }
@@ -1917,7 +1927,7 @@ mod tests {
     /// The caret goes to the nearest edge of a character, and which index that edge stands for
     /// depends on the character's direction.
     #[test]
-    fn closest_index_for_x_maps_right_to_left_edges_to_their_indices() {
+    fn closest_caret_index_for_x_maps_right_to_left_edges_to_their_indices() {
         let right_to_left = line_from_visual_order(&[(3, 0.), (2, 10.), (1, 20.), (0, 30.)], 40.);
         let left_to_right_word =
             line_from_visual_order(&[(3, 0.), (4, 10.), (2, 20.), (1, 30.), (0, 40.)], 50.);
@@ -1934,7 +1944,7 @@ mod tests {
             (&left_to_right_word, 48., 0),
         ] {
             assert_eq!(
-                line.closest_index_for_x(px(x)),
+                line.closest_caret_index_for_x(px(x)),
                 expected,
                 "x = {x} in {:?}",
                 line.runs[0]

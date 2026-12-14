@@ -283,7 +283,7 @@ impl<'a> ShapedLineCursor<'a> {
             let (piece, rest) = remainder.split_at(byte_index - previous_index);
             *remainder = rest;
             self.byte_index = byte_index;
-            self.x_offset = self.line.layout.x_of_first_glyph_from(byte_index);
+            self.x_offset = self.line.layout.x_for_index(byte_index);
             return piece;
         }
         let mut runs = Vec::new();
@@ -2245,7 +2245,7 @@ mod tests {
                     assert_eq!(actual.position, expected.position);
                 }
             }
-            assert_eq!(cursor.x_offset(), line.x_of_first_glyph_from(boundary));
+            assert_eq!(cursor.x_offset(), line.x_for_index(boundary));
             remainder = rest;
             previous_boundary = boundary;
         }
