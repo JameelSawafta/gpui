@@ -22,6 +22,10 @@ const VARIABLE_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestVaria
 const WEIGHT_AXIS_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestWeightAxis.ttf");
 const IBM_PLEX: &[u8] =
     include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+const NOTO_ARABIC: &[u8] =
+    include_bytes!("../../gpui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf");
+const NOTO_HEBREW: &[u8] =
+    include_bytes!("../../gpui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
 const LILEX: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
 const LILEX_BOLD: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf");
 const FEATURES_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestFeatures.ttf");
@@ -290,6 +294,91 @@ fn layout_line_with_mixed_direction_paragraphs() -> Result<()> {
     Ok(())
 }
 
+// Wrapping walks the first glyph of each cluster from left to right. Marks
+// within a cluster can have their own offsets and need not be in x order.
+fn assert_visual_cluster_order(layout: &LineLayout) {
+    let mut clusters = layout
+        .runs
+        .iter()
+        .flat_map(|run| &run.glyphs)
+        .map(|glyph| (glyph.index, glyph.position.x))
+        .collect::<Vec<_>>();
+    clusters.dedup_by_key(|(index, _)| *index);
+    assert!(
+        clusters.is_sorted_by_key(|&(_, x)| x),
+        "expected clusters from left to right, got {clusters:?}"
+    );
+}
+
+/// Switching between Arabic and Hebrew forces real font changes within one
+/// RTL word, even on a machine with just one weight of each font.
+#[test]
+fn rtl_word_keeps_cluster_order_across_font_changes() -> Result<()> {
+    let system = text_system_with_ibm_plex()?;
+    system.add_fonts(vec![Cow::Borrowed(NOTO_ARABIC), Cow::Borrowed(NOTO_HEBREW)])?;
+    let font_id = system.font_id(&Font {
+        fallbacks: Some(FontFallbacks::from_fonts(vec![
+            "Noto Sans Arabic".into(),
+            "Noto Sans Hebrew".into(),
+        ])),
+        ..font("IBM Plex Sans")
+    })?;
+    for (text, expected) in [
+        ("אבأ", &[4, 2, 0][..]),
+        ("אבأגד 13", &[11, 12, 10, 8, 6, 4, 2, 0]),
+        ("ab אבأגד", &[0, 1, 2, 11, 9, 7, 5, 3]),
+    ] {
+        let runs = [FontRun {
+            len: text.len(),
+            font_id,
+        }];
+        let layout = system.layout_line(text, px(16.), &runs);
+        let hebrew = layout.font_id_for_index(text.find('א').unwrap()).unwrap();
+        let arabic = layout.font_id_for_index(text.find('أ').unwrap()).unwrap();
+        assert_ne!(hebrew, arabic);
+        assert_visual_cluster_order(&layout);
+        let mut indices = Vec::new();
+        for glyph in layout.runs.iter().flat_map(|run| &run.glyphs) {
+            assert_ne!(glyph.id, GlyphId(0));
+            indices.push(glyph.index);
+        }
+        indices.dedup();
+        assert_eq!(indices, expected, "{text:?}");
+    }
+    Ok(())
+}
+
+/// The wrapped paragraph from the text_scripts visual scene.
+#[test]
+fn wrapped_arabic_stays_inside_its_rows() -> Result<()> {
+    let text_system = text_system_with_ibm_plex()?;
+    text_system.add_fonts(vec![Cow::Borrowed(NOTO_ARABIC)])?;
+    let system = WindowTextSystem::new(Arc::new(TextSystem::new(text_system)));
+    let text = "هذا نص عربي طويل لاختبار التفاف الأسطر من اليمين إلى اليسار";
+    let runs = [TextRun {
+        len: text.len(),
+        font: Font {
+            fallbacks: Some(FontFallbacks::from_fonts(vec!["Noto Sans Arabic".into()])),
+            ..font("IBM Plex Sans")
+        },
+        ..Default::default()
+    }];
+    let width = px(200.);
+    let lines = system.shape_text(text.into(), px(16.), &runs, Some(width), None)?;
+    let line = &lines[0];
+    assert_visual_cluster_order(&line.unwrapped_layout);
+    assert!(line.row_count() > 1);
+    for row in line.rows() {
+        assert!(row.width() > Pixels::ZERO && row.width() <= width);
+        for (_, glyphs) in row.runs() {
+            for glyph in glyphs {
+                assert_ne!(glyph.id, GlyphId(0));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A paragraph's base direction is that of its first strong character (UAX #9, rules P2 and P3).
 /// In a right-to-left paragraph the first word is drawn rightmost, so left-to-right words that
 /// follow it end up on its left, still reading left to right. Each case lists characters in the
@@ -313,6 +402,7 @@ fn layout_line_orders_words_by_the_paragraph_direction() -> Result<()> {
     }
     for (text, right_to_left) in cases {
         let layout = layout_text(&*text_system, text)?;
+        assert_visual_cluster_order(&layout);
         let x = |character: char| {
             let index = text.find(character).expect("character is in the text");
             layout
