@@ -1,7 +1,9 @@
 # Release Notes
 
 This file records changes that affect applications using GPUI's published
-crates. Each release's notes are copied from here into the
+crates. The [website](https://gpui.rs/docs/reference/release-notes/) shows
+everything from the **Unreleased** heading onward. Each release's notes are
+copied from here into the
 [GitHub release](https://github.com/zed-industries/gpui/releases).
 
 ## Adding an entry
@@ -31,27 +33,59 @@ fits:
 - gpui_platform_windows: Apply mouse wheel setting changes without restarting the app. ([#123](https://github.com/zed-industries/gpui/pull/123))
 ```
 
-Link the pull request once it's open. When a release is cut, the maintainer
-renames **Unreleased** to the version and date, and starts a new empty
-**Unreleased** section above it.
+Link the pull request once it's open.
+
+### Documenting migrations
+
+Keep simple fixes such as renames in the release notes. If upgrading takes
+multiple steps or changes how an application must behave, add a subsection
+under **Unreleased** in the [Migration Guide](./docs/src/reference/migrations.md)
+in the same PR. Say who needs to act, show the code or configuration before
+and after, and explain any behavior differences that remain.
+
+Give the subsection a unique, stable ID like `{#scoped-background-tasks}`.
+Link to `https://gpui.rs/docs/reference/migrations/#scoped-background-tasks`
+with your ID from the breaking change entry so the link also works in GitHub
+releases.
+
+### Cutting a release
+
+Rename **Unreleased** to the version and date here and in the guide, then
+start a new empty **Unreleased** section above each. In the guide, give the
+released heading a version ID (for example, `{#v0-3-0}`), keep `{#unreleased}`
+on the new heading and leave subsection IDs unchanged. Skip the guide if
+there are no migrations for this release.
+
+The [website workflow](./.github/workflows/deploy_docs.yml) publishes the
+notes and guide from `main` when `GPUI_SITE_AUTO_DEPLOY` is `true`. Otherwise, run it
+manually on `main` with the `production` target. Check the migration links
+on gpui.rs, then copy the version's notes into the GitHub release.
 
 ## Unreleased
 
 ### Breaking changes
 
+- gpui: The `windows-manifest` feature moved to `gpui_platform_windows`. Remove it from your `gpui` dependency. `gpui_platform` still embeds the manifest by default. If you use `gpui_platform_windows` without default features, enable `windows-manifest` there to embed it. ([#496](https://github.com/zed-industries/gpui/pull/496))
+- gpui: Remove `BackgroundExecutor::scoped`, `BackgroundExecutor::scoped_priority` and `Scope`. [Move owned inputs into background tasks and await their handles](https://gpui.rs/docs/reference/migrations/#scoped-background-tasks). ([#482](https://github.com/zed-industries/gpui/pull/482))
+- gpui: `BackgroundExecutor::timer` returns `gpui::Timer` instead of `Task<()>` and no longer queues a background task. `.await` is unchanged. Use `Timer` for stored delays or `executor.spawn(executor.timer(duration))` if you need a task handle. ([#475](https://github.com/zed-industries/gpui/pull/475))
 - gpui: `TouchEvent` has a new `timestamp: Option<Instant>` field, the time the platform sampled the touch, and `gpui` re-exports `Instant`. Fling velocity is estimated from it when set. Code that builds a `TouchEvent` should set `timestamp`, or `None` to keep using dispatch time. ([#366](https://github.com/zed-industries/gpui/pull/366))
 - gpui: `Underline` replaces its `pad` field with `wave_thickness`, the underline's thickness in device pixels before rounding, which sets the period and amplitude of a wavy underline. Code that builds `Underline` primitives directly should set it to the logical thickness times the scale factor. ([#435](https://github.com/zed-industries/gpui/pull/435))
-- gpui: `FontFeatures` holds parsed `FontFeatureTag`s instead of strings, and its field is private. Build it with `FontFeatures::new([(tag, value)])`, parsing each tag with `"calt".parse::<FontFeatureTag>()` or `FontFeatureTag::expect_valid(*b"calt")`. `tag_value_list` returns `&[(FontFeatureTag, u32)]`; `FontFeatureTag` implements `AsRef<str>` and `Display`. A tag other than four ASCII letters or digits used to fail font loading on Linux and the web and pass unchecked on macOS and Windows. ([#430](https://github.com/zed-industries/gpui/pull/430))
+- gpui: `FontFeatures` now stores `FontFeatureTag`s in a private field. [Parse tags before constructing `FontFeatures`](https://gpui.rs/docs/reference/migrations/#font-feature-tags) and read them with `tag_value_list()`. ([#430](https://github.com/zed-industries/gpui/pull/430))
 - gpui: Font families `.ZedSans`, `.ZedMono`, `Zed Plex Sans` and `Zed Plex Mono` no longer stand for IBM Plex Sans and Lilex; `font_name_with_fallbacks` now maps only `.SystemUIFont`. Request `IBM Plex Sans` or `Lilex` by name instead, after adding them with `add_fonts` if they aren't installed. GPUI's fallback fonts still try Lilex and IBM Plex Sans first. ([#386](https://github.com/zed-industries/gpui/pull/386))
-- gpui: Remove screen capture. The `screen-capture` feature of `gpui`, `gpui_platform`, `gpui_platform_macos`, `gpui_platform_windows` and `gpui_platform_linux` is gone, along with `App::screen_capture_sources`, `App::is_screen_capture_supported`, `ScreenCaptureSource`, `ScreenCaptureStream`, `ScreenCaptureFrame`, `SourceMetadata`, `TestScreenCaptureSource`, `TestScreenCaptureStream` and `TestAppContext::set_screen_capture_sources`. Nothing else in GPUI depended on it. Applications that share screens should capture with ScreenCaptureKit on macOS and a capture library such as `scap` or `windows-capture` elsewhere; [zed-industries/zed#68151](https://github.com/zed-industries/zed/pull/68151) moves GPUI's implementation into Zed as an example. `gpui::surface()` still draws a `CVPixelBuffer` on macOS. ([#401](https://github.com/zed-industries/gpui/pull/401))
+- gpui: Remove the `screen-capture` feature and APIs. [Move screen capture into your app](https://gpui.rs/docs/reference/migrations/#screen-capture) using a platform API or capture library. ([#401](https://github.com/zed-industries/gpui/pull/401))
 - gpui_platform: Rename the platform backend and renderer crates: `gpui_macos`, `gpui_windows`, `gpui_linux`, `gpui_ios`, `gpui_web` and `gpui_apple` are now `gpui_platform_macos`, `gpui_platform_windows`, `gpui_platform_linux`, `gpui_platform_ios`, `gpui_platform_web` and `gpui_platform_apple`; `gpui_wgpu` and `gpui_d3d11` are now `gpui_renderer_wgpu` and `gpui_renderer_d3d11`; and `scheduler` is now `gpui_scheduler`. Update dependencies and `use` paths that name these crates directly. ([#284](https://github.com/zed-industries/gpui/pull/284))
 - gpui: Update the re-exported `accesskit` crate from 0.24 to 0.25. Applications that build `accesskit` values directly should follow the [accesskit 0.25 changelog](https://github.com/AccessKit/accesskit/blob/main/common/CHANGELOG.md); `accesskit::Tree` is now a deprecated alias for `accesskit::TreeInfo`. ([#336](https://github.com/zed-industries/gpui/pull/336))
 - gpui: `#[gpui::test]` and `#[gpui::property_test]` install `env_logger` before running the test, unless the process already has a logger, so a failing test's output includes what it logged. `RUST_LOG` sets the filter; without it only errors are logged. A test body that installs its own logger with a call that panics when one is already set, such as `env_logger::init()`, now panics: use `try_init()` or drop the call and set `RUST_LOG`. ([#340](https://github.com/zed-industries/gpui/pull/340))
 - gpui: Remove `guess_compositor` and `GraphicalEnvironment::guess_compositor` on Linux and FreeBSD. Use `App::compositor_name` for the compositor the platform connected to, or read the `GraphicalEnvironment` fields to see which display variables are set. ([#345](https://github.com/zed-industries/gpui/pull/345))
-- gpui: `WindowParams::bounds` is replaced by `window_bounds: WindowBounds`, so a platform backend knows when it creates a window whether it opens windowed, maximized or fullscreen. Backends now apply that state themselves; `Window::new` no longer calls `zoom` or `toggle_fullscreen` after `Platform::open_window`. A backend outside this repository should read the bounds with `window_bounds.get_bounds()` and call its own `zoom` or `toggle_fullscreen` when opening a maximized or fullscreen window. ([#350](https://github.com/zed-industries/gpui/pull/350))
+- gpui: Replace `WindowParams::bounds` with `window_bounds: WindowBounds`. Custom backends must [apply the initial window state in `Platform::open_window`](https://gpui.rs/docs/reference/migrations/#initial-window-state). ([#350](https://github.com/zed-industries/gpui/pull/350))
 
 ### Added
 
+- gpui: `BackgroundExecutor::dedicated_executor()` starts a persistent session for running multiple tasks on the same dedicated thread. ([#480](https://github.com/zed-industries/gpui/pull/480))
+- gpui: `BackgroundExecutor::dedicated()` configures dedicated work directly. GPUI re-exports `DedicatedBuilder`. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui_scheduler: `BackgroundExecutor::utc_now()` returns wall-clock time from the same clock as `now()`, including in deterministic tests. Also available on `gpui::BackgroundExecutor`. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui_scheduler: `LocalExecutor::for_session` routes local tasks through an existing scheduler session without a custom dispatch callback. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui: `ForegroundExecutor::background_executor()` creates a background executor sharing the foreground executor's scheduler. GPUI's built-in platforms now use one scheduler for both executors. ([#475](https://github.com/zed-industries/gpui/pull/475))
 - gpui: Add `FontFaceInfo`, which a platform text system builds from a face's OpenType tables, given the `ColorGlyphSupport` of its rasterizer, to tell which glyphs to shape as emoji and which `FallbackFontClass` the face reports missing glyphs with. The macOS, Windows, Linux and web text systems all use it. `FallbackFontClass` now implements `Default`. ([#430](https://github.com/zed-industries/gpui/pull/430))
 - gpui: `gpui::queue` and its `PriorityQueueSender` and `PriorityQueueReceiver` re-exports are available on every target. They were limited to Windows, Linux, FreeBSD and the web unless the `test-support` or `bench-support` feature was on. ([#398](https://github.com/zed-industries/gpui/pull/398))
 - gpui: Add `MissingGlyph::for_text_indices`, which turns the text indices of glyphs that exhausted font fallback into one report per grapheme cluster, for platform text systems that implement `set_missing_glyph_sink`. ([#385](https://github.com/zed-industries/gpui/pull/385))
@@ -63,6 +97,11 @@ renames **Unreleased** to the version and date, and starts a new empty
 
 ### Changed
 
+- gpui: `BackgroundExecutor` and `ForegroundExecutor` support `AsRef` and `From` for libraries that use `gpui_scheduler`. Use `.as_ref()` to borrow the inner executor or `.into()` to get an owned handle. Both executors also offer `scheduler_executor()` to explicitly clone the handle. ([#480](https://github.com/zed-industries/gpui/pull/480))
+- gpui_scheduler: Zero-duration timers on `BackgroundExecutor` and `LocalExecutor` are immediately ready without registering a deadline. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui: `App` derives its background executor from `Platform::foreground_executor()` and no longer calls `Platform::background_executor()`. Backend authors can remove the deprecated override. Callers can use `platform.foreground_executor().background_executor()` instead. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui: Use `foreground.background_executor()` instead of the deprecated `BackgroundExecutor::new(dispatcher)` to share the foreground scheduler. For dedicated work use `foreground.background_executor().dedicated()`. ([#475](https://github.com/zed-industries/gpui/pull/475))
+- gpui_scheduler: `BackgroundExecutor::spawn_with_priority` now runs `Priority::RealtimeAudio` tasks on a dedicated realtime thread, matching GPUI. ([#475](https://github.com/zed-industries/gpui/pull/475))
 - gpui_renderer_wgpu: On Linux, a window's first GPU context is tried on a Vulkan-only `wgpu` instance before the `VULKAN | GL` one, and kept when it picks a hardware GPU the full selection would also pick: the GL backend's EGL and Mesa software stack are no longer loaded on machines with a hardware Vulkan GPU. Without one, or with `GPUI_DEVICE_ID` set, selection is as before. ([#452](https://github.com/zed-industries/gpui/pull/452))
 - gpui_platform_windows: Glyphs are shaped as emoji when the font's `COLR` table has version 0 layers for them, the only color glyphs DirectWrite is asked to draw. Glyphs with only `CBDT`, `sbix`, `SVG` or PNG images are drawn as text in the text color instead of as a black mask. Layout no longer calls `TranslateColorGlyphRun` for every glyph of a color font. ([#430](https://github.com/zed-industries/gpui/pull/430))
 - gpui_platform_macos, gpui_platform_windows: `App::on_missing_glyphs` reports a font as monospace when its `post` table sets `isFixedPitch`, as on Linux and the web, instead of asking Core Text or DirectWrite. ([#430](https://github.com/zed-industries/gpui/pull/430))
@@ -74,13 +113,22 @@ renames **Unreleased** to the version and date, and starts a new empty
 - gpui: The profiler and hang detector read the time from the app's scheduler clock instead of the system clock, so under `TestAppContext` they measure the deterministic test clock: work only takes time when the test advances the clock. ([#288](https://github.com/zed-industries/gpui/pull/288))
 - gpui: `paint_line` skips lines that lie entirely above or below the content mask and works out glyph paint state once per line instead of once per glyph, so text paints faster. A background appearance set while text is being painted, such as from an underline handler, may apply to that text only from the next frame. ([#309](https://github.com/zed-industries/gpui/pull/309))
 - gpui: Replaying cached views is faster: a layer without nested layers is re-inserted with the bounds recorded when it was painted instead of being rebuilt, and fewer copies are made of each primitive added to the scene. ([#310](https://github.com/zed-industries/gpui/pull/310))
+- gpui_platform_ios: A window with no text input handler no longer schedules a text input reconciliation on every frame it draws. ([#412](https://github.com/zed-industries/gpui/pull/412))
 
 ### Fixed
 
 - gpui_platform_windows: Prompts wrap long paths after `/` and `\` instead of cutting them off with an ellipsis. Copying a prompt with Ctrl+C still gives the original text. ([#393](https://github.com/zed-industries/gpui/pull/393))
+- gpui: A glyph with an empty color bitmap no longer takes the next glyph's image when GPUI decides which glyphs to draw in color. ([#451](https://github.com/zed-industries/gpui/pull/451))
+- gpui: A uniform list's underlying `ScrollHandle` now reports the row count, row bounds and visible indices, and can scroll to rows outside the viewport without laying them all out. ([#478](https://github.com/zed-industries/gpui/pull/478))
+- gpui: `UniformListScrollHandle::scroll_to_bottom` now scrolls vertically flipped lists to the bottom without overflowing the item index. ([#478](https://github.com/zed-industries/gpui/pull/478))
+- gpui: Uniform lists now reserve the requested number of rows below the target when scrolling with `ScrollStrategy::Bottom` and an offset, including when the target is already visible in that margin. ([#478](https://github.com/zed-industries/gpui/pull/478))
+- gpui_platform_apple: Adding, loading or falling back to a font without a full name or PostScript name no longer panics. A face without a family or PostScript name is skipped with a warning. ([#468](https://github.com/zed-industries/gpui/pull/468))
+- gpui_renderer_wgpu: Shape characters with a listed fallback font that has no Latin glyphs, such as a Noto Arabic, Hebrew or Devanagari font, on Linux and the web. Such fonts were left out of the fallback list, so their characters went to whatever font cosmic-text picked, or to a later fallback font that covers them. ([#471](https://github.com/zed-industries/gpui/pull/471))
+- gpui_renderer_wgpu: Load and fall back to fonts whose only Unicode `cmap` subtable is format 13, such as last-resort fonts that draw every character with one glyph, on Linux and the web. Such a font was skipped as having no glyph for `m`, and characters it covered went to a system font. ([#469](https://github.com/zed-industries/gpui/pull/469))
 - gpui_platform_web, gpui_platform_ios: A flick released right after a slow frame no longer flings far faster than the finger moved. Touch samples that queued during the frame used to be timed by when they were dispatched, so they looked almost simultaneous. ([#366](https://github.com/zed-industries/gpui/pull/366))
 - gpui_platform_linux: Wayland apps no longer panic at startup with libxkbcommon older than 1.6, which rejected the NUL byte that ends the compositor's keymap since the `xkbcommon` 0.9 update.
 - gpui: A wavy underline keeps the same period and amplitude in logical pixels at every scale factor. Its wave used to follow the stroke width rounded to whole device pixels, so a 1 px wavy underline repeated every 9 px at 1x and 2x but every 7.2 px at 1.25x and every 6 px at 1.5x. ([#435](https://github.com/zed-industries/gpui/pull/435))
+- gpui: Corner radii that fit a quad or image, such as those from `rounded_full()`, now also fit it after its edges are rounded to device pixels. An image fitted into its element with `ObjectFit::Contain`, or a quad painted at fractional bounds with radii from `Corners::clamp_radii_for_quad_size`, could get a radius up to half a device pixel larger than half its painted side, pinching circles and pills. ([#436](https://github.com/zed-industries/gpui/pull/436))
 - gpui_platform_windows: Lay out a line whose first strong character is right-to-left, such as Arabic or Hebrew, as a right-to-left paragraph, as on macOS and Linux. Left-to-right words in such a line were drawn on the wrong side of it. ([#429](https://github.com/zed-industries/gpui/pull/429))
 - gpui_platform_apple: Building for macOS or iOS no longer hangs waiting for Cargo's package cache lock when `gpui` is not in a `../gpui` checkout. The build script ran `cargo metadata` to find `gpui`'s sources; Cargo now passes their location, including a `gpui` replaced with `[patch]`. `gpui` declares `links = "gpui"` for this, so a dependency graph can no longer contain two versions of `gpui`. ([#431](https://github.com/zed-industries/gpui/pull/431))
 - gpui_platform_apple: The macOS headless renderer returns an error for images wider or taller than 16384 pixels instead of aborting the process, as on Windows and Linux. ([#414](https://github.com/zed-industries/gpui/pull/414))
@@ -135,3 +183,6 @@ renames **Unreleased** to the version and date, and starts a new empty
 - gpui_renderer_wgpu: Draw colors correctly on surfaces that support only sRGB texture formats. Every color was gamma-encoded twice and came out too light. On backends that can't reinterpret a surface's format, such as OpenGL and WebGL, gpui logs a warning instead. ([#353](https://github.com/zed-industries/gpui/pull/353))
 - gpui_renderer_wgpu: A variable font is drawn at any weight its weight axis supports, including weights between its named instances and in fonts without named instances, instead of the nearest named instance or its default weight. ([#359](https://github.com/zed-industries/gpui/pull/359))
 - gpui_renderer_wgpu: Fallback fonts follow the requested weight when the primary font lacks it, so bold text in a font without a bold face falls back to the bold face of a fallback family, or draws a variable fallback font at that weight. ([#359](https://github.com/zed-industries/gpui/pull/359))
+- gpui: `ListState::scroll_to_reveal_item` now reveals unmeasured rows in variable-height lists, keeps visible rows in place, and pauses tail-following when navigating away from the end. ([#403](https://github.com/zed-industries/gpui/pull/403))
+- gpui: Scrolling a `div` with the wheel no longer pushes `ScrollHandle::offset()` past either end during render. Previously, controls such as scroll arrows could stay visible after reaching the end. ([#384](https://github.com/zed-industries/gpui/pull/384))
+- gpui_platform: An SVG icon or glyph drawn larger than its pixel size, or rotated, no longer shows faint pixels of what's next to it in the sprite atlas along its edges, on every renderer. ([#473](https://github.com/zed-industries/gpui/pull/473))

@@ -101,7 +101,10 @@ pub(crate) fn show_dialog<T: Send + 'static>(
         return receiver;
     }
     let hwnd = owner.as_ref().map(|owner| SafeHwnd::from(owner.hwnd));
-    let scheduler_executor = executor.scheduler_executor();
+    let dedicated = executor
+        .background_executor()
+        .dedicated()
+        .name("windows-native-dialog");
     executor
         .spawn(async move {
             // Let Windows manage enabling and activating the owner. Overlapping
@@ -118,9 +121,7 @@ pub(crate) fn show_dialog<T: Send + 'static>(
                 return;
             }
             let (result_sender, mut result_receiver) = oneshot::channel();
-            scheduler_executor
-                .dedicated()
-                .name("windows-native-dialog")
+            dedicated
                 .spawn({
                     let cancellation = cancellation.clone();
                     move |_| async move {
