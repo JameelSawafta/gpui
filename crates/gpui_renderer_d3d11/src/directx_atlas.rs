@@ -103,6 +103,18 @@ impl DirectXAtlas {
 }
 
 impl PlatformAtlas for DirectXAtlas {
+    fn get_or_insert_svg_with(
+        &self,
+        key: gpui::RenderSvgParams,
+        build: &mut dyn FnMut() -> anyhow::Result<Option<gpui::SvgAlphaMask>>,
+    ) -> anyhow::Result<Option<gpui::AtlasEntry>> {
+        self.state.lock().get_or_insert_svg_with(key, build)
+    }
+
+    fn max_texture_dimension(&self) -> DevicePixels {
+        MAX_ATLAS_SIZE.width
+    }
+
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,
@@ -442,7 +454,6 @@ mod tests {
         AtlasKey::Image(RenderImageParams {
             image_id: ImageId(image_id),
             frame_index: 0,
-            size: Default::default(),
         })
     }
 
