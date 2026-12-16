@@ -718,6 +718,7 @@ mod tests {
         let key = AtlasKey::Image(RenderImageParams {
             image_id: ImageId(1),
             frame_index: 0,
+            size: Default::default(),
         });
         let size = Size {
             width: DevicePixels(1),
@@ -746,6 +747,7 @@ mod tests {
             AtlasKey::Image(RenderImageParams {
                 image_id: ImageId(image_id),
                 frame_index: 0,
+                size: Default::default(),
             })
         };
         let insert = |key: AtlasKey| {
@@ -815,10 +817,12 @@ mod tests {
         let wide_key = AtlasKey::Image(RenderImageParams {
             image_id: ImageId(1),
             frame_index: 0,
+            size: Default::default(),
         });
         let small_key = AtlasKey::Image(RenderImageParams {
             image_id: ImageId(2),
             frame_index: 0,
+            size: Default::default(),
         });
 
         let wide_tile = atlas
@@ -862,6 +866,7 @@ mod tests {
             AtlasKey::Image(RenderImageParams {
                 image_id: ImageId(image_id),
                 frame_index: 0,
+                size: Default::default(),
             })
         };
         let insert = |key: AtlasKey, size: Size<DevicePixels>| {
@@ -914,10 +919,12 @@ mod tests {
         let keeper_key = AtlasKey::Image(RenderImageParams {
             image_id: ImageId(1),
             frame_index: 0,
+            size: Default::default(),
         });
         let transient_key = AtlasKey::Image(RenderImageParams {
             image_id: ImageId(2),
             frame_index: 0,
+            size: Default::default(),
         });
         let small = Size {
             width: DevicePixels(32),

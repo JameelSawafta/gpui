@@ -1185,21 +1185,18 @@ impl WindowImageAtlasCache {
         rendered_painted: &[ImageTileKey],
         next_painted: &[ImageTileKey],
     ) {
-        for frame_index in 0..data.frame_count() {
-            let params = RenderImageParams {
-                image_id: data.id,
-                frame_index,
-            };
-            let key = ImageTileKey::Frame(params);
-            if rendered_painted.contains(&key) || next_painted.contains(&key) {
-                if let Some(tile) = self.resident_tiles.get_mut(&key) {
-                    tile.evict_when_inactive = true;
-                }
-            } else {
-                self.resident_tiles.remove(&key);
-                sprite_atlas.remove(&AtlasKey::from(params));
+        // Each frame can be stored at several sizes.
+        self.resident_tiles.retain(|key, tile| {
+            if key.image_id() != data.id {
+                return true;
             }
-        }
+            if rendered_painted.contains(key) || next_painted.contains(key) {
+                tile.evict_when_inactive = true;
+                return true;
+            }
+            sprite_atlas.remove(&AtlasKey::from(tile.params));
+            false
+        });
         self.prune_dead_live_images();
     }
 
@@ -5879,20 +5876,36 @@ impl Window {
             return Ok(());
         }
 
+        // An image drawn much smaller than its source is shrunk to about the drawn size first, as
+        // the renderers would otherwise sample only some of its pixels.
+        let source_size = data.size(frame_index);
+        let scale_factor = self.scale_factor();
         let params = RenderImageParams {
             image_id: data.id,
             frame_index,
+            size: crate::assets::image_atlas_size(
+                source_size,
+                image_bounds
+                    .size
+                    .map(|pixels| pixels.as_f32() * scale_factor),
+            ),
         };
         let tile = self
             .sprite_atlas
             .get_or_insert_with(AtlasKey::from(params), &mut || {
-                Ok(Some((
-                    data.size(frame_index),
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
+                let bytes = data
+                    .as_bytes(frame_index)
+                    .expect("It's the caller's job to pass a valid frame index");
+                let bytes = if params.size == source_size {
+                    Cow::Borrowed(bytes)
+                } else {
+                    Cow::Owned(crate::assets::downscale_bgra(
+                        bytes,
+                        source_size,
+                        params.size,
+                    ))
+                };
+                Ok(Some((params.size, bytes)))
             })?
             .expect("Callback above only returns Some");
 
@@ -6018,26 +6031,19 @@ impl Window {
     #[cfg(any(test, feature = "test-support"))]
     #[expect(missing_docs)]
     pub fn has_image_frame_atlas_entry(&self, image_id: ImageId, frame_index: usize) -> bool {
-        self.sprite_atlas
-            .contains(&AtlasKey::from(RenderImageParams {
-                image_id,
-                frame_index,
-            }))
+        self.image_atlas_cache.resident_tiles.values().any(|tile| {
+            tile.params.image_id == image_id
+                && tile.params.frame_index == frame_index
+                && self.sprite_atlas.contains(&AtlasKey::from(tile.params))
+        })
     }
 
     /// Returns whether every frame of an image is present in the sprite atlas.
     #[cfg(any(test, feature = "test-support"))]
     pub fn has_image_atlas_entry(&self, data: &RenderImage) -> bool {
         data.frame_count() > 0
-            && (0..data.frame_count()).all(|frame_index| {
-                self.sprite_atlas.contains(
-                    &RenderImageParams {
-                        image_id: data.id,
-                        frame_index,
-                    }
-                    .into(),
-                )
-            })
+            && (0..data.frame_count())
+                .all(|frame_index| self.has_image_frame_atlas_entry(data.id, frame_index))
     }
 
     /// Add a node to the layout tree for the current frame. Takes the `Style` of the element for which
@@ -12522,6 +12528,35 @@ mod tests {
         assert!(cx.update(|window, _| window.has_image_frame_atlas_entry(image_id, 0)));
     }
 
+    #[gpui::test]
+    fn test_images_drawn_much_smaller_are_stored_at_about_the_drawn_size(cx: &mut TestAppContext) {
+        let image = make_test_render_image(1, 1024, 1024);
+        let (_view, cx) = cx.add_window_view(|_, _| AtlasTestView {
+            image: Some(image.clone()),
+            frame_index: Rc::new(Cell::new(0)),
+            cached_child: None,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (drawn, stored) = cx.update(|window, _| {
+            let stored = window
+                .image_atlas_cache
+                .resident_tiles
+                .values()
+                .map(|tile| tile.params.size)
+                .collect::<Vec<_>>();
+            (64. * window.scale_factor(), stored)
+        });
+        let [stored] = stored[..] else {
+            panic!("expected one atlas entry, got {stored:?}");
+        };
+        assert!(
+            stored.width.0 as f32 >= drawn && (stored.width.0 as f32) < drawn * 1.2 + 1.,
+            "a 1024 px image drawn at {drawn} px is stored at {stored:?}"
+        );
+        assert!(cx.update(|window, _| window.has_image_atlas_entry(&image)));
+    }
+
     #[test]
     fn test_inactive_budget_accounts_for_retained_texture_bytes() {
         const TEXTURE_BYTES: usize = 4 * 1024 * 1024;
@@ -12533,10 +12568,12 @@ mod tests {
         let params_a = crate::RenderImageParams {
             image_id: image_a.id,
             frame_index: 0,
+            size: Default::default(),
         };
         let params_b = crate::RenderImageParams {
             image_id: image_b.id,
             frame_index: 0,
+            size: Default::default(),
         };
 
         let tile_a = atlas
@@ -12573,6 +12610,7 @@ mod tests {
         let params = crate::RenderImageParams {
             image_id: image.id,
             frame_index: 0,
+            size: Default::default(),
         };
         let mut tile = atlas
             .insert_image_on_texture(params, 0)
